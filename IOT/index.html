@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Hệ thống điều khiển thiết bị qua QR chuyển khoản - ESP32 IoT Dashboard">
+  <title>QR Payment - Quản lý thanh toán</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
+</head>
+<body>
+
+  <!-- HEADER -->
+  <header class="header">
+    <div class="header__ornament">✦ ✦ ✦</div>
+    <h1 class="header__title">QR Payment System</h1>
+    <p class="header__subtitle">Hệ thống thanh toán QR & Điều khiển thiết bị</p>
+    <div class="header__ornament">— ❖ —</div>
+  </header>
+
+  <div id="toast-container" class="toast-container"></div>
+
+  <main class="container">
+
+    <!-- Hàng 1: Trạng thái + Đồng hồ -->
+    <div class="dashboard-grid">
+
+      <div class="card" id="card-relay-status">
+        <h2 class="card__title">Trạng thái thiết bị</h2>
+        <div class="relay-status">
+          <div class="relay-indicator off" id="relay-indicator">
+            <span id="relay-icon">O</span>
+          </div>
+          <div class="relay-label off" id="relay-label">TẮT</div>
+          <div class="relay-sublabel" id="relay-sublabel">Chờ thanh toán...</div>
+        </div>
+        <div class="gap-row" style="justify-content: center; margin-top: 1rem;">
+          <button class="btn btn-primary btn-sm" id="btn-manual-on" onclick="manualRelayOn()">
+            Bật thủ công
+          </button>
+          <button class="btn btn-danger btn-sm" id="btn-force-off" onclick="forceRelayOff()" style="display:none;">
+            Tắt ngay
+          </button>
+        </div>
+      </div>
+
+      <div class="card" id="card-timer">
+        <h2 class="card__title">Thời gian còn lại</h2>
+        <div class="timer-display">
+          <div class="timer-countdown" id="timer-countdown">00:00:00</div>
+          <div class="timer-progress">
+            <div class="timer-progress__bar" id="timer-bar" style="width: 0%;"></div>
+          </div>
+          <div class="timer-info" id="timer-info">Thiết bị chưa hoạt động</div>
+        </div>
+      </div>
+
+    </div>
+
+    <div class="ornament-divider">— ✦ —</div>
+
+    <!-- Hàng 2: QR + Form xác nhận -->
+    <div class="dashboard-grid">
+
+      <div class="card" id="card-qr">
+        <h2 class="card__title">Mã QR Chuyển khoản</h2>
+        <div class="qr-section">
+          <div class="qr-frame" id="qr-frame">
+            <div id="qr-code"></div>
+          </div>
+          <div class="qr-info">
+            <div class="qr-amount" id="qr-amount">20.000 d</div>
+            <div class="qr-bank-info" id="qr-bank-info">
+              Ngân hàng: <strong id="display-bank">---</strong><br>
+              STK: <strong id="display-account">---</strong><br>
+              Chủ TK: <strong id="display-name">---</strong>
+            </div>
+            <div style="margin-top: 0.6rem; font-size: 0.82rem; color: var(--text-muted);">
+              Mã đơn: <strong id="order-code" style="color: var(--accent-primary);">---</strong>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card" id="card-payment">
+        <h2 class="card__title">Xác nhận thanh toán</h2>
+        <div id="auto-check-bar" style="background: rgba(107,142,35,0.08); border: 1px solid rgba(107,142,35,0.2); border-radius: 6px; padding: 0.5rem 0.8rem; margin-bottom: 1rem; font-size: 0.82rem; display: flex; align-items: center; gap: 0.5rem;">
+          <span class="spinner" style="width:14px; height:14px; border-width:2px;"></span>
+          <span id="auto-check-status" style="color: var(--accent-green);">Đang chờ cấu hình...</span>
+        </div>
+        <form id="payment-form" onsubmit="confirmPayment(event)">
+          <div class="form-group">
+            <label class="form-label" for="payer-name">Tên người chuyển</label>
+            <input type="text" class="form-input" id="payer-name" placeholder="Nguyen Van A" required>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="payer-amount">Số tiền (VND)</label>
+            <input type="number" class="form-input" id="payer-amount" value="20000" min="1000" step="1000" required>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="payer-note">Ghi chú</label>
+            <textarea class="form-textarea" id="payer-note" placeholder="Nội dung chuyển khoản..."></textarea>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="payer-duration">Thời gian sử dụng</label>
+            <select class="form-select" id="payer-duration">
+              <option value="4500" selected>1 giờ 15 phút (Mặc định)</option>
+              <option value="1800">30 phút</option>
+              <option value="3600">1 giờ</option>
+              <option value="5400">1 giờ 30 phút</option>
+              <option value="7200">2 giờ</option>
+            </select>
+          </div>
+          <button type="submit" class="btn btn-primary btn-full" id="btn-confirm">
+            Xác nhận & Bật thiết bị
+          </button>
+        </form>
+      </div>
+
+    </div>
+
+    <div class="ornament-divider">— ✦ —</div>
+
+    <!-- Hàng 3: Lịch sử -->
+    <div class="dashboard-grid">
+      <div class="card full-width" id="card-history">
+        <h2 class="card__title">Lịch sử giao dịch</h2>
+        <div class="table-wrapper">
+          <table class="table" id="history-table">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Người chuyển</th>
+                <th>Số tiền</th>
+                <th>Ghi chú</th>
+                <th>Thời gian</th>
+                <th>Thời lượng</th>
+                <th>Loại</th>
+              </tr>
+            </thead>
+            <tbody id="history-body"></tbody>
+          </table>
+        </div>
+        <div class="empty-state" id="history-empty">
+          <div class="empty-state__icon">— — —</div>
+          <div class="empty-state__text">Chưa có giao dịch nào</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="ornament-divider">— ✦ —</div>
+
+    <!-- Hàng 4: Cấu hình -->
+    <div class="dashboard-grid">
+      <div class="card full-width" id="card-config">
+        <h2 class="card__title">Cấu hình hệ thống</h2>
+        <form id="config-form" onsubmit="saveConfig(event)">
+
+          <div class="config-grid">
+            <div class="form-group">
+              <label class="form-label" for="cfg-bank">Ngân hàng</label>
+              <select class="form-select" id="cfg-bank">
+                <option value="MB">MB Bank</option>
+                <option value="VCB">Vietcombank</option>
+                <option value="TCB">Techcombank</option>
+                <option value="ACB">ACB</option>
+                <option value="BIDV">BIDV</option>
+                <option value="VPB">VPBank</option>
+                <option value="TPB">TPBank</option>
+                <option value="STB">Sacombank</option>
+                <option value="MSB">MSB</option>
+                <option value="VIB">VIB</option>
+                <option value="SHB">SHB</option>
+                <option value="EIB">Eximbank</option>
+                <option value="OCB">OCB</option>
+                <option value="HDB">HDBank</option>
+                <option value="NAB">Nam A Bank</option>
+                <option value="ICB">Vietinbank</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="cfg-account">Số tài khoản</label>
+              <input type="text" class="form-input" id="cfg-account" placeholder="0123456789">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="cfg-name">Tên chủ tài khoản</label>
+              <input type="text" class="form-input" id="cfg-name" placeholder="NGUYEN VAN A">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="cfg-amount">Số tiền mặc định (VND)</label>
+              <input type="number" class="form-input" id="cfg-amount" value="20000" min="1000" step="1000">
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="cfg-description">Nội dung chuyển khoản</label>
+            <input type="text" class="form-input" id="cfg-description" placeholder="Thanh toan dich vu" value="Thanh toan dich vu">
+            <div class="form-hint">Nội dung hiển thị khi quét QR</div>
+          </div>
+
+          <div class="ornament-divider" style="margin: 1rem 0;">— ❖ —</div>
+
+          <h3 style="font-family: var(--font-display); font-size: 1.05rem; margin-bottom: 1rem; color: var(--text-secondary);">Firebase</h3>
+          <div class="config-grid">
+            <div class="form-group">
+              <label class="form-label" for="cfg-fb-url">Firebase Database URL</label>
+              <input type="url" class="form-input" id="cfg-fb-url" placeholder="https://ten-project.firebaseio.com">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="cfg-fb-key">Firebase API Key</label>
+              <input type="text" class="form-input" id="cfg-fb-key" placeholder="AIzaSy...">
+            </div>
+          </div>
+
+          <div class="ornament-divider" style="margin: 1rem 0;">— ❖ —</div>
+
+          <h3 style="font-family: var(--font-display); font-size: 1.05rem; margin-bottom: 1rem; color: var(--text-secondary);">SePay — Xác nhận tự động</h3>
+          <div class="form-group">
+            <label class="form-label" for="cfg-sepay-key">SePay API Token</label>
+            <input type="text" class="form-input" id="cfg-sepay-key" placeholder="SEPay_xxxxxxxxxxxxxxxx">
+            <div class="form-hint">Lấy tại <a href="https://my.sepay.vn" target="_blank" style="color: var(--accent-primary);">my.sepay.vn</a> — vào mục Tich hop API de lay token</div>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="cfg-sepay-account">Số tài khoản (lọc trên SePay)</label>
+            <input type="text" class="form-input" id="cfg-sepay-account" placeholder="0123456789">
+            <div class="form-hint">Phải trùng với số tài khoản ngân hàng đã liên kết trên SePay</div>
+          </div>
+
+          <div class="gap-row mt-2">
+            <button type="submit" class="btn btn-primary">Luu cau hinh</button>
+            <button type="button" class="btn btn-outline" onclick="loadConfig()">Tai lai</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+  </main>
+
+  <footer class="footer">
+    <div class="footer__ornament">✦ ✦ ✦</div>
+    <p>QR Payment System — Vintage Edition</p>
+    <p style="margin-top: 0.3rem; font-size: 0.8rem;">ESP32 IoT</p>
+  </footer>
+
+  <!-- Modal xác nhận -->
+  <div class="modal-overlay" id="modal-confirm">
+    <div class="modal">
+      <h3 class="modal__title">Xac nhan bat thiet bi?</h3>
+      <p style="color: var(--text-secondary); line-height: 1.8;">
+        Thanh toan tu <strong id="modal-payer">---</strong>
+        so tien <strong id="modal-amount">---</strong>.<br>
+        Thiet bi bat trong <strong id="modal-duration">---</strong>.
+      </p>
+      <div class="modal__actions">
+        <button class="btn btn-outline" onclick="closeModal()">Huy</button>
+        <button class="btn btn-primary" id="btn-modal-confirm" onclick="executePayment()">
+          Xac nhan
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
